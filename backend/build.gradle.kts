@@ -54,7 +54,7 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    testImplementation("io.rest-assured:rest-assured:6.3.0")
+    testImplementation("io.rest-assured:rest-assured:7.0.0")
     testImplementation("org.wiremock:wiremock-standalone:3.13.2")
     testImplementation("com.nimbusds:nimbus-jose-jwt")
 

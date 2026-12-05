@@ -40,8 +40,10 @@
               <p>
                 Az exportált fájlhoz hasonló oszlopnevekkel rendelkező .xlsx fájl feltöltése. A
                 createdAt, createdBy, updatedAt, updatedBy és deleted oszlopok elhagyhatók, azok nem
-                szükségesek az eszközök létrehozásához. Hiányzó vonalkód/azonosító, beszerzés
-                dátuma, állapot és mennyiség esetén automatikus érték kerül kitöltésre.
+                szükségesek az eszközök létrehozásához. Kitöltött id esetén az ilyen azonosítójú
+                eszköz frissül (a vonalkód és az azonosító alapján nincs egyeztetés), üres id esetén
+                új eszköz jön létre. Hiányzó vonalkód/azonosító, beszerzés dátuma, állapot és
+                mennyiség esetén automatikus érték kerül kitöltésre.
               </p>
             </div>
 
@@ -136,8 +138,10 @@
               <p>
                 Az exportált fájlhoz hasonló oszlopnevekkel rendelkező .xlsx fájl feltöltése. A
                 createdAt, createdBy, updatedAt, updatedBy és deleted oszlopok elhagyhatók, azok nem
-                szükségesek a szállítóládák létrehozásához. Hiányzó vonalkód/azonosító esetén
-                automatikus érték kerül kitöltésre.
+                szükségesek a szállítóládák létrehozásához. Kitöltött id esetén az ilyen azonosítójú
+                szállítóláda frissül (a vonalkód és az azonosító alapján nincs egyeztetés), üres id
+                esetén új szállítóláda jön létre. Hiányzó vonalkód/azonosító esetén automatikus
+                érték kerül kitöltésre.
               </p>
             </div>
 

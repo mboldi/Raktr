@@ -38,6 +38,9 @@ interface ImportFailure {
 
 type CellValue = string | number | boolean | Date;
 
+/** A problem with one specific import row, worded for the failure list. */
+class ImportRowError extends Error {}
+
 // `DeviceCreateDto` and `DeviceUpdateDto` take identical constructor parameters in the same
 // order, so a single field tuple built once per row can construct whichever one is needed.
 type DeviceDtoFields = [
@@ -90,6 +93,7 @@ function excelColumn<T>(
 }
 
 const DEVICE_EXPORT_COLUMNS: Column<DeviceDetails>[] = [
+  excelColumn('id', 8, (device: DeviceDetails) => device.id),
   excelColumn('assetTag', 16, (device: DeviceDetails) => device.assetTag),
   excelColumn('barcode', 14, (device: DeviceDetails) => device.barcode),
   excelColumn('name', 28, (device: DeviceDetails) => device.name),
@@ -125,6 +129,7 @@ const DEVICE_EXPORT_COLUMNS: Column<DeviceDetails>[] = [
 ];
 
 const CONTAINER_EXPORT_COLUMNS: Column<ContainerDetails>[] = [
+  excelColumn('id', 8, (container: ContainerDetails) => container.id),
   excelColumn('assetTag', 16, (container: ContainerDetails) => container.assetTag),
   excelColumn('barcode', 14, (container: ContainerDetails) => container.barcode),
   excelColumn('name', 28, (container: ContainerDetails) => container.name),
@@ -272,53 +277,42 @@ export class ExportImportComponent {
 
   private async importDevices(file: File) {
     const existingDevices = await firstValueFrom(this.deviceService.getDevices());
-    const deviceByBarcode = new Map(existingDevices.map((device) => [device.barcode, device]));
-    const deviceByAssetTag = new Map(existingDevices.map((device) => [device.assetTag, device]));
+    const deviceById = new Map(existingDevices.map((device) => [device.id, device]));
 
-    await this.runImport(file, 'device', (row, ownerIdByName) =>
-      this.buildDeviceFields(row, ownerIdByName, deviceByBarcode, deviceByAssetTag).then(
-        ({ existing, fields }) => ({
-          existing,
-          create: () => this.deviceService.createDevice(new DeviceCreateDto(...fields)),
-          update: () =>
-            this.deviceService.updateDevice(existing!.id, new DeviceUpdateDto(...fields)),
-        }),
-      ),
+    await this.runImport(file, 'device', deviceById, (row, ownerIdByName, existing) =>
+      this.buildDeviceFields(row, ownerIdByName, existing).then((fields) => ({
+        create: () => this.deviceService.createDevice(new DeviceCreateDto(...fields)),
+        update: () => this.deviceService.updateDevice(existing!.id, new DeviceUpdateDto(...fields)),
+      })),
     );
   }
 
   private async importContainers(file: File) {
     const existingContainers = await firstValueFrom(this.containerService.getContainers());
-    const containerByBarcode = new Map(
-      existingContainers.map((container) => [container.barcode, container]),
-    );
-    const containerByAssetTag = new Map(
-      existingContainers.map((container) => [container.assetTag, container]),
-    );
+    const containerById = new Map(existingContainers.map((container) => [container.id, container]));
 
-    await this.runImport(file, 'container', (row, ownerIdByName) =>
-      this.buildContainerFields(row, ownerIdByName, containerByBarcode, containerByAssetTag).then(
-        ({ existing, fields }) => ({
-          existing,
-          create: () => this.containerService.createContainer(new ContainerCreateDto(...fields)),
-          update: () =>
-            this.containerService.updateContainer(existing!.id, new ContainerUpdateDto(...fields)),
-        }),
-      ),
+    await this.runImport(file, 'container', containerById, (row, ownerIdByName, existing) =>
+      this.buildContainerFields(row, ownerIdByName, existing).then((fields) => ({
+        create: () => this.containerService.createContainer(new ContainerCreateDto(...fields)),
+        update: () =>
+          this.containerService.updateContainer(existing!.id, new ContainerUpdateDto(...fields)),
+      })),
     );
   }
 
   /** Shared row-by-row import driver: parses the file, makes sure every referenced
-   * category/location/owner exists, then lets `buildRow` decide - per row - whether an existing
-   * item should be updated or a new one created, tracking progress/failures/counts throughout. */
+   * category/location/owner exists, then handles each row by its `id` cell - a row with an id
+   * updates the item with that id (barcode and asset tag are never used to find a match), a row
+   * without one always creates a new item. Tracks progress/failures/counts throughout. */
   private async runImport<TExisting extends { id: number }>(
     file: File,
     kind: 'device' | 'container',
+    existingById: Map<number, TExisting>,
     buildRow: (
       row: Record<string, CellValue>,
       ownerIdByName: Map<string, number>,
+      existing: TExisting | undefined,
     ) => Promise<{
-      existing: TExisting | undefined;
       create: () => Observable<unknown>;
       update: () => Observable<unknown>;
     }>,
@@ -361,10 +355,12 @@ export class ExportImportComponent {
 
     let createdCount = 0;
     let updatedCount = 0;
+    const seenIds = new Set<number>();
 
     for (let i = 0; i < rows.length; i++) {
       try {
-        const { existing, create, update } = await buildRow(rows[i], ownerIdByName);
+        const existing = this.findExistingById(rows[i], kind, existingById, seenIds);
+        const { create, update } = await buildRow(rows[i], ownerIdByName, existing);
 
         if (existing) {
           await firstValueFrom(update());
@@ -481,30 +477,58 @@ export class ExportImportComponent {
     return Array.from(referenced).filter((name) => !existing.has(name));
   }
 
-  /** A row matching an existing item (by either identifier) updates that item in place instead
-   * of creating a duplicate - its own asset tag/barcode are kept as-is, so a blank cell on the
-   * row doesn't trigger generating a new code for an already-identified item. Only genuinely
-   * new items (no match, and missing one or both identifiers) get a generated code. */
+  /** The item a row's `id` cell points at, or undefined for a row without one (which creates a
+   * new item). An id that isn't a whole number, isn't in the system, or already appeared on an
+   * earlier row of the same file is a row error - so two rows can never update the same item. */
+  private findExistingById<T>(
+    row: Record<string, CellValue>,
+    kind: 'device' | 'container',
+    existingById: Map<number, T>,
+    seenIds: Set<number>,
+  ): T | undefined {
+    const rawId = this.cellToString(row['id']);
+    if (!rawId) {
+      return undefined;
+    }
+
+    const id = Number(rawId);
+    if (!Number.isInteger(id)) {
+      throw new ImportRowError('Érvénytelen azonosító (id)');
+    }
+    if (seenIds.has(id)) {
+      throw new ImportRowError('Ez az azonosító (id) már szerepelt a fájlban');
+    }
+    seenIds.add(id);
+
+    const existing = existingById.get(id);
+    if (!existing) {
+      throw new ImportRowError(
+        `Nincs ilyen azonosítójú (id) ${kind === 'device' ? 'eszköz' : 'szállítóláda'}`,
+      );
+    }
+
+    return existing;
+  }
+
+  /** An existing item keeps its own asset tag/barcode wherever the row leaves a cell blank. A new
+   * item with only a barcode uses it as the asset tag too, and one missing both gets a generated
+   * code. */
   private async resolveIdentity<T extends { assetTag: string; barcode: string }>(
     row: Record<string, CellValue>,
-    byBarcode: Map<string, T>,
-    byAssetTag: Map<string, T>,
-  ): Promise<{ assetTag: string; barcode: string; existing: T | undefined }> {
+    existing: T | undefined,
+  ): Promise<{ assetTag: string; barcode: string }> {
     let assetTag = this.cellToString(row['assetTag']);
     let barcode = this.cellToString(row['barcode']);
+
+    if (existing) {
+      return { assetTag: assetTag || existing.assetTag, barcode: barcode || existing.barcode };
+    }
 
     if (!assetTag && barcode) {
       assetTag = barcode;
     }
 
-    const existing =
-      (barcode ? byBarcode.get(barcode) : undefined) ??
-      (assetTag ? byAssetTag.get(assetTag) : undefined);
-
-    if (existing) {
-      assetTag = existing.assetTag;
-      barcode = existing.barcode;
-    } else if (!assetTag || !barcode) {
+    if (!assetTag || !barcode) {
       const generated = await this.generateNextFreeBarcode();
       if (!barcode) {
         barcode = generated;
@@ -514,77 +538,61 @@ export class ExportImportComponent {
       }
     }
 
-    return { assetTag, barcode, existing };
+    return { assetTag, barcode };
   }
 
   private async buildDeviceFields(
     row: Record<string, CellValue>,
     ownerIdByName: Map<string, number>,
-    deviceByBarcode: Map<string, DeviceDetails>,
-    deviceByAssetTag: Map<string, DeviceDetails>,
-  ): Promise<{ existing: DeviceDetails | undefined; fields: DeviceDtoFields }> {
-    const { assetTag, barcode, existing } = await this.resolveIdentity(
-      row,
-      deviceByBarcode,
-      deviceByAssetTag,
-    );
+    existing: DeviceDetails | undefined,
+  ): Promise<DeviceDtoFields> {
+    const { assetTag, barcode } = await this.resolveIdentity(row, existing);
 
     const ownerName = this.cellToString(row['owner']) || environment.defaultOwnerName;
     const status = this.cellToString(row['status']) || environment.defaultDeviceStatus;
     const acquisitionDate = this.cellToDate(row['acquisitionDate']) ?? new Date();
 
-    return {
-      existing,
-      fields: [
-        assetTag,
-        barcode,
-        this.cellToString(row['name']),
-        this.cellToNumber(row['weight']) ?? 1000,
-        this.cellToBoolean(row['publicRentable']),
-        this.cellToString(row['category']),
-        this.cellToString(row['location']),
-        ownerIdByName.get(ownerName) as number,
-        this.cellToString(row['manufacturer']),
-        this.cellToString(row['model']),
-        this.cellToString(row['serialNumber']),
-        this.cellToNumber(row['estimatedValue']) ?? 1,
-        status as DeviceStatus,
-        this.cellToNumber(row['quantity']) ?? environment.defaultDeviceQuantity,
-        this.cellToString(row['acquisitionSource']),
-        acquisitionDate,
-        this.cellToDate(row['warrantyEndDate']) ?? null,
-        this.cellToString(row['notes']),
-      ],
-    };
+    return [
+      assetTag,
+      barcode,
+      this.cellToString(row['name']),
+      this.cellToNumber(row['weight']) ?? 1000,
+      this.cellToBoolean(row['publicRentable']),
+      this.cellToString(row['category']),
+      this.cellToString(row['location']),
+      ownerIdByName.get(ownerName) as number,
+      this.cellToString(row['manufacturer']),
+      this.cellToString(row['model']),
+      this.cellToString(row['serialNumber']),
+      this.cellToNumber(row['estimatedValue']) ?? 1,
+      status as DeviceStatus,
+      this.cellToNumber(row['quantity']) ?? environment.defaultDeviceQuantity,
+      this.cellToString(row['acquisitionSource']),
+      acquisitionDate,
+      this.cellToDate(row['warrantyEndDate']) ?? null,
+      this.cellToString(row['notes']),
+    ];
   }
 
   private async buildContainerFields(
     row: Record<string, CellValue>,
     ownerIdByName: Map<string, number>,
-    containerByBarcode: Map<string, ContainerDetails>,
-    containerByAssetTag: Map<string, ContainerDetails>,
-  ): Promise<{ existing: ContainerDetails | undefined; fields: ContainerDtoFields }> {
-    const { assetTag, barcode, existing } = await this.resolveIdentity(
-      row,
-      containerByBarcode,
-      containerByAssetTag,
-    );
+    existing: ContainerDetails | undefined,
+  ): Promise<ContainerDtoFields> {
+    const { assetTag, barcode } = await this.resolveIdentity(row, existing);
 
     const ownerName = this.cellToString(row['owner']) || environment.defaultOwnerName;
 
-    return {
-      existing,
-      fields: [
-        assetTag,
-        barcode,
-        this.cellToString(row['name']),
-        this.cellToNumber(row['weight']) ?? 1000,
-        this.cellToBoolean(row['publicRentable']),
-        this.cellToString(row['category']),
-        this.cellToString(row['location']),
-        ownerIdByName.get(ownerName) as number,
-      ],
-    };
+    return [
+      assetTag,
+      barcode,
+      this.cellToString(row['name']),
+      this.cellToNumber(row['weight']) ?? 1000,
+      this.cellToBoolean(row['publicRentable']),
+      this.cellToString(row['category']),
+      this.cellToString(row['location']),
+      ownerIdByName.get(ownerName) as number,
+    ];
   }
 
   private async generateNextFreeBarcode(): Promise<string> {
@@ -645,6 +653,10 @@ export class ExportImportComponent {
   }
 
   private extractErrorMessage(error: unknown): string {
+    if (error instanceof ImportRowError) {
+      return error.message;
+    }
+
     if (error instanceof HttpErrorResponse) {
       const backendMessage = (error.error as { message?: string } | null)?.message;
       if (backendMessage) {

@@ -24,6 +24,12 @@ class SentryLogRedactorTest {
         assertThat(SentryLogRedactor.redact(text)).isEqualTo(text);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"raktr-backend@1.4.3", "raktr-backend@0.0.0+d51891a", "raktr-backend@dev"})
+    void keepsRelease(String release) {
+        assertThat(SentryLogRedactor.redact(release)).isEqualTo(release);
+    }
+
     @Test
     void redactsPostgresUniqueViolation() {
         assertThat(SentryLogRedactor.redact("Key (email)=(kovacs.anna@example.com) already exists."))

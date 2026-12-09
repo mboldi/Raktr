@@ -18,8 +18,8 @@ public class SentryLogRedactor implements SentryOptions.Logs.BeforeSendLogCallba
 
     // The same patterns as the scrubbing in request-manager and backstage.
     private static final List<Pattern> PATTERNS = List.of(
-            // The last part starts with a letter, so releases like app@1.2.3 survive.
-            Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[a-zA-Z][\\w-]+"),
+        // The last part starts with a letter, so releases like app@1.2.3 survive.
+        Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)*\\.[a-zA-Z][\\w-]+"),
         Pattern.compile("(?:\\+|00)\\d[\\d\\s\\-./()]{6,}\\d|\\b06[\\s\\-./]?\\d{1,2}[\\s\\-./]?\\d{3}[\\s\\-./]?\\d{3,4}\\b"),
         Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"),
         // Requires "::" or eight groups, so clock times like 12:30:05 survive.

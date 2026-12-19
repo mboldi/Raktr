@@ -10,7 +10,7 @@
     "lint": "ng lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "sentry:sourcemaps": "sentry-cli sourcemaps inject dist/frontend/browser && sentry-cli sourcemaps upload dist/frontend/browser"
+    "sentry:sourcemaps": "sentry sourcemap inject dist/frontend/browser && sentry sourcemap upload dist/frontend/browser --release \"$SENTRY_RELEASE\""
   },
   "private": true,
   "packageManager": "pnpm@12.26.0",
@@ -43,12 +43,12 @@
     "@angular/cli": "22.3.0",
     "@angular/compiler-cli": "22.3.2",
     "@eslint/js": "10.0.1",
-    "@sentry/cli": "3.8.2",
     "angular-eslint": "22.8.0",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "jsdom": "31.0.1",
     "prettier": "3.10.1",
+    "sentry": "4.8.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vitest": "4.1.12"

@@ -94,7 +94,7 @@ event. Failed requests the backend answered with a 4xx, and cancelled or offline
 reports its own 5xx failures. The signed-in user is attached from the OIDC claims, the same
 way the backend's `SentryUserEventProcessor` does it.
 
-Source maps are generated hidden during the production build, uploaded by `sentry-cli`
+Source maps are generated hidden during the production build, uploaded by the `sentry` CLI
 (configured in [`.sentryclirc`](.sentryclirc)) and then deleted, so stack traces are readable
 in Sentry without shipping the maps. The upload only runs when the build gets a
 `SENTRY_AUTH_TOKEN` secret, which CI passes on tags only.

@@ -5,7 +5,7 @@ plugins {
     id("io.freefair.lombok") version "9.8.3"
     id("io.sentry.jvm.gradle") version "6.29.0"
     id("io.spring.dependency-management") version "1.1.7"
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("org.unbroken-dome.test-sets") version "4.1.0"
 }
 
@@ -31,7 +31,7 @@ repositories {
 
 dependencies {
     implementation("com.github.ben-manes.caffeine:caffeine")
-    implementation("com.itextpdf:itext-core:9.8.1")
+    implementation("com.itextpdf:itext-core:9.8.2")
     implementation("org.mapstruct:mapstruct:1.6.3")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -55,7 +55,7 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
-    testImplementation("io.rest-assured:rest-assured:7.0.0")
+    testImplementation("io.rest-assured:rest-assured:7.0.1")
     testImplementation("org.wiremock:wiremock-standalone:3.13.3")
     testImplementation("com.nimbusds:nimbus-jose-jwt")
 

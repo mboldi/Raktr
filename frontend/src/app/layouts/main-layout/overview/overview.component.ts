@@ -399,7 +399,7 @@ export class OverviewComponent implements OnInit {
   }
 
   protected beforeNow(date: Date): boolean {
-    return date.getDate() < new Date().getDate();
+    return new Date(date).getTime() < Date.now();
   }
 
   private getScannables() {
